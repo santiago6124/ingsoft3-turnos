@@ -1532,3 +1532,35 @@ Cómo lo verifiqué:
   de los checks.
 - **Lo de Sentry**: con los números de su API, y bajando a la traza del pedido más lento antes de
   escribir la tarjeta.
+
+## Final — preparación para la mesa (8/12)
+
+Sentry y el monitor guardan 30 días, y el error y la caída del TP9 eran del 23/10. Para la mesa del
+10/12 los repetí el 8/12, sin tocar el código.
+
+**La caída**, con el mismo procedimiento del TP9:
+
+| Hora | Qué pasó |
+|---|---|
+| 12:04:20 | Prendo el monitor; a las 12:04:52 marca **UP** |
+| 12:05:04 | *Suspend* de la api de PROD en Render |
+| 12:10:36 | **DOWN** (503) en el monitor |
+| 12:10:58 | *Resume*; a las 12:11:17 `/health` vuelve a contestar 200 |
+| 12:15:41 | **UP** en el monitor; a las 12:15:50 lo vuelvo a pausar |
+
+**El error de Sentry ya no es provocado: es un bug real.** El `/api/falla` del TP9 lo saqué en el
+cierre (#71), así que busqué una entrada que la API no supiera manejar. Si el `POST /api/turnos`
+manda la fecha con zona horaria (`"2027-03-15T10:00:00Z"`), ASP.NET la convierte a un `DateTime` en
+UTC y Npgsql se niega a escribirla en la columna `timestamp without time zone`. Resultado: **500**, no
+el 400 que correspondería. Lo probé primero en QA (500, sin Sentry porque ahí no hay DSN) y después
+una vez en PROD: quedó como `TURNOS-BACKEND-3`
+(`Cannot write DateTime with Kind=UTC to PostgreSQL type 'timestamp without time zone'`), con la
+release del commit que corre. El turno no se crea: falla antes de guardar. El front no lo dispara,
+porque arma la fecha sin zona; lo dispara cualquier cliente que le hable a la API directo.
+
+Lo dejo anotado como deuda, no lo arreglo antes de la mesa. El arreglo es validar la entrada en el
+controller y devolver 400 cuando la fecha trae zona horaria, con un test de unidad para ese caso.
+
+**IA.** Lo hice con Claude Code, que operó las APIs de UptimeRobot, Render y Sentry bajo mi
+indicación y escribió el borrador de esta sección. Lo verifiqué con el log del monitor y con el
+issue en Sentry.
